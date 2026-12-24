@@ -105,7 +105,7 @@ function renderDeck() {
   $('#left').textContent = r2m ? `${D.rn}-й круг: осталось ${q.length}` : q.length ? `Осталось имён: ${q.length}` : '';
   $('#add-open').hidden = r2m;
   $('#b-no').disabled = $('#b-yes').disabled = !q.length;
-  $('#b-undo').disabled = !(r2m ? D.r2.hist[U.p] : D.hist[U.p]).length;
+  $('#b-undo').disabled = !Core.undoKind(S, U.p);
   $('#sup-left').textContent = Core.supLeft(S, S.g, U.p); $('#b-sup').disabled = !q.length || !supOk();
   const key = [S.g, U.p, r2m, q[0], q[1], JSON.stringify(S.profile)].join('|');
   if (key === deckKey && (busy || st.firstElementChild)) return;   // не перерисовываем карточку, которую сейчас тянут

@@ -49,3 +49,35 @@ test('«Убрать» во время круга убирает имя и из 
   vote(0, N[0], 1); vote(1, N[0], 1);
   Core.apply(S, 0, { t: 'unmatch', n: N[0] }); assert.deepEqual(names(S), []);
 });
+/* ---------- «Вернуть предыдущее имя» ---------- */
+const r1 = (S, p) => Object.keys(S.d.boy.votes[p]).length;
+const undo = (S, p) => Core.apply(S, p, { t: 'undo', r2: !!Core.r2q(S, p) });
+test('закончил круг раньше партнёра: отмена возвращает карточку круга, а не голос первого круга', () => {
+  const { S, N, vote } = start();
+  for (const n of N) vote(0, n, 1);
+  assert.equal(Core.r2q(S, 0), null);
+  undo(S, 0);
+  assert.equal(r1(S, 0), 3); assert.deepEqual(plain(Core.r2q(S, 0)), [N[2]]);
+});
+test('новое имя, просмотренное после своего круга, отменяется первым', () => {
+  const { S, N, vote } = start(), extra = Core.all(S, 'boy')[5].n;
+  for (const n of N) vote(0, n, 1);
+  Core.apply(S, 0, { t: 'vote', n: extra, like: 1 }); assert.equal(r1(S, 0), 4);
+  undo(S, 0); assert.equal(r1(S, 0), 3); assert.equal(Core.r2q(S, 0), null);
+  undo(S, 0); assert.equal(r1(S, 0), 3); assert.equal(Core.r2q(S, 0).length, 1);
+});
+test('после завершённого круга старые голоса не отменяются, после отмены круга снова можно', () => {
+  const { S, N, vote } = start();
+  for (const n of N) for (const p of [0, 1]) vote(p, n, 1);
+  assert.equal(Core.undoKind(S, 0), null); undo(S, 0); assert.equal(r1(S, 0), 3);
+  const T = start().S; Core.apply(T, 0, { t: 'r2cancel' });
+  undo(T, 0); assert.equal(r1(T, 0), 2);
+});
+test('первый круг и круг, начатый до обновления', () => {
+  const F = Core.fresh(), n = Core.all(F, 'boy')[0].n;
+  Core.apply(F, 0, { t: 'vote', n, like: 1 }); delete F.d.boy.base; Core.migrate(F);
+  undo(F, 0); assert.equal(r1(F, 0), 0);
+  const { S, N, vote } = start(); for (const x of N) vote(0, x, 1);
+  delete S.d.boy.base; delete S.d.boy.r2.prevBase; Core.migrate(S);
+  undo(S, 0); assert.equal(r1(S, 0), 3); assert.equal(Core.r2q(S, 0).length, 1);
+});

@@ -43,7 +43,7 @@ function mix(g, custom) {
   for (const s in groups) shuffle(groups[s]).forEach((n, i, a) => keyed.push([(i + Math.random()) / a.length, n]));
   return keyed.sort((x, y) => x[0] - y[0]).map(x => x[1]);
 }
-function mk(g) { return { custom: [], votes: [{}, {}], order: [mix(g), mix(g)], hist: [[], []], r2: null, finals: null, sup: [{}, {}], rn: 1, gv: {} }; }
+function mk(g) { return { custom: [], votes: [{}, {}], order: [mix(g), mix(g)], hist: [[], []], r2: null, finals: null, sup: [{}, {}], rn: 1, gv: {}, base: [0, 0] }; }
 function fresh() {
   return { profile: { surname: 'Иванов', dad: 'Андрей', patr: 'Андреевич', mom: 'Окси', example: true },
     g: 'boy', sets: { r: 1, o: 1, i: 1, e: 1 }, guests: {}, d: { boy: mk('boy'), girl: mk('girl') } };
@@ -57,6 +57,7 @@ function migrate(S) {
     if (!D.sup) D.sup = [{}, {}];
     if (!D.gv) D.gv = {};
     if (!D.rn) D.rn = D.r2 || D.finals ? 2 : 1;
+    if (!D.base) D.base = D.rn > 1 ? D.hist.map(h => h.length) : [0, 0];
     if (D.r2 && !D.r2.id) D.r2.id = roundId();
     D.order.forEach((o, p) => { const has = new Set(o), add = shuffle(names.filter(n => !has.has(n))); if (add.length) D.order[p] = o.concat(add); });
   }
@@ -68,6 +69,13 @@ function r2q(S, p) {
   const r = S.d[S.g].r2; if (!r) return null;
   const q = r.order[p].filter(n => !(n in r.votes[p]));
   return q.length ? q : null;
+}
+/* Что вернёт «Вернуть предыдущее имя»: 'r2' — карточку круга, 'r1' — обычное имя, null — нечего.
+   base — сколько имён было просмотрено к началу круга: голоса до него уже не отменяются */
+function undoKind(S, p, g) {
+  const D = S.d[g || S.g], r = D.r2, fresh = D.hist[p].length > D.base[p];
+  if (r && (!fresh || r.names.some(n => !(n in r.votes[p])))) return r.hist[p].length ? 'r2' : null;
+  return fresh ? 'r1' : null;
 }
 function queue(S, p) {
   const rq = r2q(S, p); if (rq) return rq;
@@ -136,8 +144,8 @@ function apply(S, p, a) {
       return ok;
     }
     case 'undo': {
-      if (a.r2) { const r = D.r2; if (r) { const x = r.hist[p].pop(); if (x) { delete r.votes[p][x]; delete D.sup[p][x]; } } }
-      else { const n = D.hist[p].pop(); if (n) { delete D.votes[p][n]; delete D.sup[p][n]; } }
+      const k = undoKind(S, p, g), from = k === 'r2' ? D.r2 : D;
+      if (k) { const n = from.hist[p].pop(); delete from.votes[p][n]; delete D.sup[p][n]; }
       return ok;
     }
     case 'add': {
@@ -171,11 +179,12 @@ function apply(S, p, a) {
       const t = top(S, g), fin = (D.finals || []).filter(n => entry(S, g, n));
       const pool = fin.length >= 2 ? fin.concat(t.filter(x => (x.s[0] || x.s[1]) && !fin.includes(x.e.n)).map(x => x.e.n)) : t.map(x => x.e.n);
       if (pool.length < 2) return { err: 'Для следующего круга нужно минимум два имени в топе.' };
-      D.r2 = { id: roundId(), names: pool, votes: [{}, {}], order: [shuffle(pool), shuffle(pool)], hist: [[], []], prevSup: D.sup, prevRn: D.rn || 1 };
+      D.r2 = { id: roundId(), names: pool, votes: [{}, {}], order: [shuffle(pool), shuffle(pool)], hist: [[], []], prevSup: D.sup, prevRn: D.rn || 1, prevBase: D.base };
+      D.base = D.hist.map(h => h.length);
       D.sup = [{}, {}]; D.rn = (D.rn || 1) + 1;          // суперлайки обнуляются, на новый круг своя норма
       ev.r2start = pool.length; return ok;
     }
-    case 'r2cancel': if (D.r2) { D.sup = D.r2.prevSup || [{}, {}]; D.rn = D.r2.prevRn || 1; D.r2 = null; } return ok;
+    case 'r2cancel': if (D.r2) { D.sup = D.r2.prevSup || [{}, {}]; D.rn = D.r2.prevRn || 1; D.base = D.r2.prevBase || D.base; D.r2 = null; } return ok;
     case 'r2clear': D.finals = null; D.last = null; D.rn = 1; D.sup = [{}, {}]; return ok;
     case 'profile': {
       const f = k => cap(a[k]).slice(0, 30), P = { surname: f('surname'), dad: f('dad'), patr: f('patr'), mom: f('mom'), example: false };
@@ -189,8 +198,8 @@ function apply(S, p, a) {
       S.sets[a.k] = a.on ? 1 : 0; return ok;
     }
     case 'reset': S.d = { boy: mk('boy'), girl: mk('girl') }; return ok;
-    case 'resetme': for (const x in BASE) { const E = S.d[x]; E.votes[p] = {}; E.hist[p] = []; E.sup[p] = {}; E.order[p] = mix(x, E.custom); } return ok;
+    case 'resetme': for (const x in BASE) { const E = S.d[x]; E.votes[p] = {}; E.hist[p] = []; E.base[p] = 0; if (E.r2 && E.r2.prevBase) E.r2.prevBase[p] = 0; E.sup[p] = {}; E.order[p] = mix(x, E.custom); } return ok;
   }
   return { err: 'Неизвестное действие.' };
 }
-return { BASE, SETS, norm, cap, patronymic, femPatr, femSurname, fresh, migrate, all, entry, r2q, queue, matches, roundMatches, findDup, apply, top, supLeft, supQuota, gview, gapply };
+return { BASE, SETS, norm, cap, patronymic, femPatr, femSurname, fresh, migrate, all, entry, r2q, undoKind, queue, matches, roundMatches, findDup, apply, top, supLeft, supQuota, gview, gapply };
