@@ -43,11 +43,13 @@ function take(resp, fromPoll) {
   if (!resp.state && !resp.gview) return;
   CTX = resp.ctx || []; ROOM = resp.room || ''; LS.set('nashe-imya-room', ROOM); BOT = resp.bot || ''; V = resp.v; JOIN = null;
   if (resp.guest) { G = resp.gview; S = null; render(); return; }
-  const had = !!(S && S.d[S.g].r2);
+  const old = S && S.d[S.g].r2, had = !!old, now = resp.state.d[S ? S.g : resp.state.g];
   G = null; S = resp.state; INVITE = resp.invite || null; GCODE = resp.gcode || null; U.p = resp.p;
   if (fromPoll && !had && S.d[S.g].r2) toast(`${players()[1 - U.p]} запускает ${S.d[S.g].rn}-й круг: ${S.d[S.g].r2.names.length} имён.`);
+  if (fromPoll && old && !now.r2 && now.last && now.last.id === old.id) toast(doneText((now.finals || []).length));
   render();
 }
+const doneText = n => n ? `Круг завершён. Финалистов: ${n}` : 'Круг завершён. Общих имён не осталось, топ на месте.';
 function send(a) {
   pending++;
   chain = chain.then(() => api('POST', 'api/act', { a })).then(resp => { pending--; if (pending === 0) take(resp); return resp; },
@@ -119,7 +121,8 @@ function renderDeck() {
 function renderMatches() {
   const g = S.g, D = S.d[g], T = topList(), who = g === 'boy' ? 'мальчика' : 'девочки', pl = players();
   const info = n => T.find(x => x.e.n === n) || (Core.entry(S, g, n) ? { e: Core.entry(S, g, n), m: false, s: [false, false] } : null);
-  const finals = (D.finals || []).map(info).filter(Boolean), fn = finals.map(x => x.e.n), rest = T.filter(x => !fn.includes(x.e.n));
+  const finals = (D.finals || []).map(info).filter(Boolean), fn = finals.map(x => x.e.n), live = D.r2 ? Core.roundMatches(S, g).names.map(info).filter(Boolean) : [], ln = live.map(x => x.e.n),
+    rest = T.filter(x => !fn.includes(x.e.n) && !ln.includes(x.e.n));
   const item = x => {
     const gl = Object.keys(D.gv || {}).filter(id => D.gv[id][x.e.n] === 1 && S.guests[id]).map(id => S.guests[id].name);
     const marks = (x.m ? ['<span class="mark">Мэтч</span>'] : []).concat([0, 1].filter(p => x.s[p]).map(p => `<span class="mark"><i>★</i> ${esc(pl[p])}</span>`))
@@ -132,7 +135,7 @@ function renderMatches() {
       ${x.e.f.length ? `<p>${esc(x.e.f.join(', '))}</p>` : ''}</div>`;
   };
   $('#m-sub').textContent = T.length ? `В топе для ${who}: ${T.length}. Мэтчей: ${T.filter(x => x.m).length}, с суперлайком: ${T.filter(x => x.s[0] || x.s[1]).length}.` : '';
-  if (!T.length && !finals.length) {
+  if (!T.length && !finals.length && !D.r2) {
     $('#m-list').innerHTML = `<div class="empty"><h3>Топ для ${who} пока пуст</h3><p>Сюда попадают мэтчи — имена, которые лайкнули вы оба, — и имена с суперлайком.</p></div>`;
     return;
   }
@@ -140,16 +143,19 @@ function renderMatches() {
   if (D.r2) {
     const st = p => { const l = D.r2.names.filter(n => !(n in D.r2.votes[p])).length; return `${esc(pl[p])}: ${l ? 'осталось ' + l : 'готово'}`; };
     ctl = `<p class="note">Идёт ${D.rn}-й круг. ${st(0)}. ${st(1)}.</p>
-      <button class="btn ghost" type="button" data-act="r2cancel">Отменить этот круг</button>`;
+      <button class="btn ghost" type="button" data-act="r2cancel">Отменить этот круг</button>
+      <span class="lbl">Мэтчи ${D.rn}-го круга: ${live.length}</span>${live.length ? live.map(item).join('') : '<p class="sub">Пока нет. Имя появится здесь, как только его лайкнете вы оба.</p>'}`;
   } else {
     const next = (D.rn || 1) + 1, pool = finals.length >= 2 ? finals.length + rest.filter(x => x.s[0] || x.s[1]).length : T.length;
     if (pool >= 2) ctl = `<button class="btn" type="button" data-act="r2start">Начать ${next}-й круг</button>
       <p class="sub">Каждый заново свайпает ${pool} имён. Останутся те, что снова понравятся обоим, и имена с новым суперлайком. Старые суперлайки сгорают, на ${next}-й круг у каждого их ${Core.supQuota(next)}.</p>`;
     if (finals.length) ctl += `<button class="btn ghost" type="button" data-act="r2clear">Сбросить круги и суперлайки</button>`;
   }
+  if (!D.r2 && D.finals && !finals.length) ctl = `<p class="note">После ${D.rn}-го круга общих имён не осталось. Ниже весь топ, круг можно начать заново.</p>` + ctl;
+  const old = finals.filter(x => !ln.includes(x.e.n));
   $('#m-list').innerHTML = ctl
-    + (finals.length ? `<span class="lbl">Финалисты после ${D.r2 ? D.rn - 1 : D.rn}-го круга</span>` + finals.map(item).join('') : '')
-    + (finals.length && rest.length ? `<span class="lbl">Остальной топ</span>` : '')
+    + (old.length ? `<span class="lbl">Финалисты после ${D.r2 ? D.rn - 1 : D.rn}-го круга</span>` + old.map(item).join('') : '')
+    + ((finals.length || D.r2) && rest.length ? `<span class="lbl">${finals.length ? 'Остальной топ' : 'Топ до этого круга'}</span>` : '')
     + rest.map(item).join('');
 }
 const RM = {};                             // имена, у которых бежит отсчёт «Убрать»
@@ -272,6 +278,8 @@ function checkMatches() {
     $('#match').hidden = false; $('#match-next').focus();
     try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); } catch (x) {}
   };
+  const R = Core.roundMatches(S, S.g);          // 2-й и следующие круги: сообщаем заново, даже если имя уже было мэтчем
+  if (R) for (const n of R.names) if (!seen.includes(R.id + '|' + n)) return show(R.id + '|' + n, `Мэтч ${S.d[S.g].rn}-го круга!`, `${pl[0]} и ${pl[1]} снова выбрали`, n);
   for (const x of topList()) {
     const n = x.e.n;
     if (x.m && !seen.includes(n)) return show(n, 'Это мэтч!', `${pl[0]} и ${pl[1]} выбрали`, n);
@@ -319,7 +327,7 @@ function commit(n, like, sup) {
   const r = actNow({ t: 'vote', g: S.g, n, like, sup: !!sup, r2: !!r2q() }), ev = r.ev || {};
   if (ev.r2done !== undefined) {
     U.view = 'matches'; saveU();
-    toast(ev.r2done ? `Круг завершён. Финалистов: ${ev.r2done}` : 'Круг завершён. Общих имён не осталось, топ на месте.');
+    toast(doneText(ev.r2done));
   } else if (ev.r2mine) toast(`Вы прошли круг. Теперь очередь: ${players()[1 - U.p]}.`);
   else if (ev.nosup) toast('Суперлайки закончились, поставлен обычный лайк');
   render();

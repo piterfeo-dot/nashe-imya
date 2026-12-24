@@ -57,6 +57,7 @@ function migrate(S) {
     if (!D.sup) D.sup = [{}, {}];
     if (!D.gv) D.gv = {};
     if (!D.rn) D.rn = D.r2 || D.finals ? 2 : 1;
+    if (D.r2 && !D.r2.id) D.r2.id = roundId();
     D.order.forEach((o, p) => { const has = new Set(o), add = shuffle(names.filter(n => !has.has(n))); if (add.length) D.order[p] = o.concat(add); });
   }
   return S;
@@ -76,6 +77,11 @@ function queue(S, p) {
   return ord.filter(n => !(n in v));
 }
 const matches = (S, g) => all(S, g).filter(e => S.d[g].votes[0][e.n] === 1 && S.d[g].votes[1][e.n] === 1);
+/* Мэтчи 2-го и следующих кругов: пока круг идёт — уже совпавшие лайки, после него — итог последнего круга.
+   id у каждого круга свой: по нему телефон помнит, о каких мэтчах уже сообщил */
+const roundId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const bothLiked = r => r.names.filter(n => r.votes[0][n] === 1 && r.votes[1][n] === 1);
+const roundMatches = (S, g) => { const D = S.d[g]; return D.r2 ? { id: D.r2.id, names: bothLiked(D.r2) } : D.last || null; };
 /* Суперлайки: сколько даётся каждому на круг (1-й, 2-й, 3-й, 4-й и дальше) */
 const SUP = [10, 5, 3, 1];
 const supQuota = rn => SUP[Math.min(rn || 1, SUP.length) - 1];
@@ -119,6 +125,7 @@ function apply(S, p, a) {
         const done = q => r.names.every(x => x in r.votes[q]);
         if (done(0) && done(1)) {
           D.finals = r.names.filter(x => (r.votes[0][x] === 1 && r.votes[1][x] === 1) || D.sup[0][x] || D.sup[1][x]);
+          D.last = { id: r.id, names: bothLiked(r) };
           D.r2 = null; ev.r2done = D.finals.length;
         } else if (done(p)) ev.r2mine = 1;
         return ok;
@@ -156,7 +163,7 @@ function apply(S, p, a) {
     }
     case 'unmatch': {
       const n = String(a.n);
-      if (entry(S, g, n)) { D.votes[p][n] = 0; delete D.sup[p][n]; if (D.finals) D.finals = D.finals.filter(x => x !== n); }
+      if (entry(S, g, n)) { D.votes[p][n] = 0; delete D.sup[p][n]; if (D.r2 && D.r2.votes[p][n] === 1) D.r2.votes[p][n] = 0; if (D.finals) D.finals = D.finals.filter(x => x !== n); if (D.last) D.last.names = D.last.names.filter(x => x !== n); }
       return ok;
     }
     case 'r2start': {
@@ -164,12 +171,12 @@ function apply(S, p, a) {
       const t = top(S, g), fin = (D.finals || []).filter(n => entry(S, g, n));
       const pool = fin.length >= 2 ? fin.concat(t.filter(x => (x.s[0] || x.s[1]) && !fin.includes(x.e.n)).map(x => x.e.n)) : t.map(x => x.e.n);
       if (pool.length < 2) return { err: 'Для следующего круга нужно минимум два имени в топе.' };
-      D.r2 = { names: pool, votes: [{}, {}], order: [shuffle(pool), shuffle(pool)], hist: [[], []], prevSup: D.sup, prevRn: D.rn || 1 };
+      D.r2 = { id: roundId(), names: pool, votes: [{}, {}], order: [shuffle(pool), shuffle(pool)], hist: [[], []], prevSup: D.sup, prevRn: D.rn || 1 };
       D.sup = [{}, {}]; D.rn = (D.rn || 1) + 1;          // суперлайки обнуляются, на новый круг своя норма
       ev.r2start = pool.length; return ok;
     }
     case 'r2cancel': if (D.r2) { D.sup = D.r2.prevSup || [{}, {}]; D.rn = D.r2.prevRn || 1; D.r2 = null; } return ok;
-    case 'r2clear': D.finals = null; D.rn = 1; D.sup = [{}, {}]; return ok;
+    case 'r2clear': D.finals = null; D.last = null; D.rn = 1; D.sup = [{}, {}]; return ok;
     case 'profile': {
       const f = k => cap(a[k]).slice(0, 30), P = { surname: f('surname'), dad: f('dad'), patr: f('patr'), mom: f('mom'), example: false };
       if (!P.surname || !P.dad || !P.patr || !P.mom) return { err: 'Заполните все четыре поля.' };
@@ -186,4 +193,4 @@ function apply(S, p, a) {
   }
   return { err: 'Неизвестное действие.' };
 }
-return { BASE, SETS, norm, cap, patronymic, femPatr, femSurname, fresh, migrate, all, entry, r2q, queue, matches, findDup, apply, top, supLeft, supQuota, gview, gapply };
+return { BASE, SETS, norm, cap, patronymic, femPatr, femSurname, fresh, migrate, all, entry, r2q, queue, matches, roundMatches, findDup, apply, top, supLeft, supQuota, gview, gapply };
